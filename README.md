@@ -97,6 +97,7 @@ The full column list is in [`docs/data_dictionary.md`](docs/data_dictionary.md).
 - **Gates fail loudly.** If more than 5% of a batch is rejected, the Silver job fails. The final `freshness_gate` task fails the run if the newest Gold trade date is more than 5 days old or the watermark table is not exactly one row per configured ticker. A pipeline that finishes green while loading nothing is worse than one that fails.
 - **No partitioning on Silver or Gold.** At roughly 11.5k rows it would only create many tiny files. Bronze is partitioned by ingestion date to make replays cheap.
 - **Least-privilege credentials.** One token (SQL and files scopes) serves ingestion and the dashboard, and a separate jobs-scoped token lives in the Airflow connection. Secrets exist only in `.env` (gitignored) and the Airflow connection.
+ 
 ## Dashboard
  
 `dashboard/app.py` is a Streamlit app that queries the Gold tables and the run log live through Databricks SQL, with a 5-minute cache.
@@ -104,6 +105,7 @@ The full column list is in [`docs/data_dictionary.md`](docs/data_dictionary.md).
 - **Prices:** latest close, SMA-20, SMA-50 and volatility for a chosen ticker, with price, volatility and volume charts.
 - **Performance:** YTD return and max drawdown across all 12 tickers.
 - **Pipeline health:** a fresh or stale banner, the last run per stage, run durations over time, recent runs and the watermark table.
+ 
 ## Tech stack
  
 Python 3.11, PySpark, Delta Lake, Databricks Free Edition (serverless, Unity Catalog), Apache Airflow 2.9 (Docker, LocalExecutor, Postgres), yfinance, Streamlit with Altair, `databricks-sql-connector`, `databricks-sdk`, GitHub Actions, ruff and pytest.
@@ -188,6 +190,7 @@ The first start takes a few minutes because the containers install the Databrick
 1. Open http://localhost:8080 and sign in with `airflow` / `airflow` (local development only).
 2. Go to Admin, then Connections, and add a connection with ID `databricks_default`, type `Databricks`, your workspace hostname as Host, and a token with the **`jobs`** scope as Password.
 3. Unpause `finance_pipeline_dag` and trigger it.
+ 
 **4. Check the result**
  
 ```sql
@@ -204,7 +207,17 @@ streamlit run dashboard/app.py
  
 ## Testing and CI
  
-GitHub Actions runs `ruff` and `pytest` on every pull request and every push to `main`. Data quality and idempotency are also enforced inside the pipeline itself, through the row-level rules, the 5% rejection threshold and the freshness gate, not only in CI.
+GitHub Actions runs `ruff` and `pytest` on every pull request and every push to `main`. The suite needs no Spark, no network and no credentials.
+ 
+| Test file | What it covers |
+|---|---|
+| `test_fetch_yfinance.py` | Fetch window and watermark logic, environment checks, the watermark read being `SELECT`-only, and the yfinance multi-level-column regression |
+| `test_dashboard_logic.py` | Formatting, freshness and run-log preparation, and the pipeline-health banners, with Streamlit mocked |
+| `test_dag_integrity.py` | Parses the DAG source: task order, schedule, retry policy, the serverless job format, and no hard-coded credentials |
+| `test_dq_rules.py` | The eight validation rules and the 5% threshold in the notebook match the data dictionary |
+| `test_notebook_guards.py` | One check per bug found while building the pipeline, such as the hard-coded batch ID and duplicate run logging |
+ 
+The transformation logic itself runs in Databricks notebooks, so it is protected by the in-pipeline gates (the row-level rules, the 5% rejection threshold and the freshness gate) and by the guard tests above, which read the notebook source. Unit-testing the transformations against a local Spark session is a natural next step.
  
 ## Challenges solved
  
@@ -215,6 +228,7 @@ GitHub Actions runs `ruff` and `pytest` on every pull request and every push to 
 - **Unity Catalog and Delta restrictions.** `input_file_name()` is unsupported (use `_metadata.file_path`), and Delta `DELETE` rejects multi-column `IN` predicates (use `MERGE ... WHEN MATCHED THEN DELETE`).
 - **Dependency conflicts.** Airflow's provider pins (`databricks-sql-connector<3`, `pandas<2.2`) conflict with the local stack, so the Airflow container and the local environment use separately pinned versions.
 - **Source API drift.** yfinance returned empty data until it was upgraded, and its multi-level column headers had to be flattened before writing CSVs.
+ 
 ## Limitations and next steps
  
 - Airflow runs locally in Docker because hosted Airflow is paid, and notebooks are deployed to Databricks by hand. A natural next step is CD with GitHub Actions and the Databricks Jobs API.
@@ -222,6 +236,7 @@ GitHub Actions runs `ruff` and `pytest` on every pull request and every push to 
 - Validation rules are hand-written in PySpark. A framework such as Great Expectations would make them declarative.
 - A public demo would need a snapshot-based dashboard so that no credentials are hosted.
 - A forecasting layer on the Gold features (`sma_20`, `volatility_20d`) is planned as a second version.
+ 
 ## Data and disclaimer
  
 Prices come from Yahoo Finance through the `yfinance` library and are used here for educational purposes. Nothing in this project is financial advice.
