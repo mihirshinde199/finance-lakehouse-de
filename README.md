@@ -215,7 +215,9 @@ GitHub Actions runs `ruff` and `pytest` on every pull request and every push to 
 | `test_dashboard_logic.py` | Formatting, freshness and run-log preparation, and the pipeline-health banners, with Streamlit mocked |
 | `test_dag_integrity.py` | Parses the DAG source: task order, schedule, retry policy, the serverless job format, and no hard-coded credentials |
 | `test_dq_rules.py` | The eight validation rules and the 5% threshold in the notebook match the data dictionary |
-| `test_notebook_guards.py` | One check per bug found while building the pipeline, such as the hard-coded batch ID and duplicate run logging |
+| `test_silver_transforms.py` | Silver logic: the latest copy wins before the `MERGE`, the business-key merge, the `daily_return` window, the batch gate and the null-safe quarantine merge |
+| `test_gold_aggregates.py` | Gold definitions: 20 and 50 row windows, volatility, full-history windows before the 90-day slice, the `MERGE`-delete window rewrite, YTD and drawdown formulas, and agreement with the data dictionary |
+| `test_notebook_guards.py` | Bronze guards (required `batch_id`, Unity Catalog file metadata, watermark after the write) and checks across all notebooks (one run-log insert, no credentials) |
  
 The transformation logic itself runs in Databricks notebooks, so it is protected by the in-pipeline gates (the row-level rules, the 5% rejection threshold and the freshness gate) and by the guard tests above, which read the notebook source. Unit-testing the transformations against a local Spark session is a natural next step.
  
